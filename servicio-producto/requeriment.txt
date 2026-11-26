@@ -1,0 +1,4 @@
+fastapi 
+uviconr
+sqlalchemy
+python-dotenv

@@ -1,0 +1,111 @@
+services:
+
+  # ---------- Bases de datos (una por servicio) ---------- 
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres-cliente
+    environment:
+      POSTGRES_DB: cliente
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "123456"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      -practica-networks
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cliente"]
+      interval: 10s
+      timeout:5s
+      retries: 5
+      start_period: 30s
+     restart: unless-stopped
+
+    mongodb:
+    image: mongo
+    container_name: mongodb
+    volumes:
+     healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cliente"]
+      interval: 10s
+      timeout:5s
+      retries: 5
+      start_period: 30s
+     restart: unless-stopped
+
+  # ---------- Microservicios ----------
+  servicio-cliente:
+    build: 
+      context:./servicio-cliente
+      dockerfile: Dockerfile
+    container_name: servicio-cliente
+    environment:
+      DB_USERNAME=cliente_user
+      DB_HOST=localhost
+      DB_PASSWORD=cliente_pass
+      PORT=3001
+    depends_on:
+      postgres:
+        condition: service_healthy
+      networks:
+        -practica-network
+      restart: unless-stopped
+
+  servicio-producto:
+    build: 
+    context: ./servicio-producto
+    dockerfile: Dockerfile
+    container_name: servicio-producto
+    environment:
+      DATABASE_URL: sqlite:///./data/producto.db
+    volumes:
+      - ./servicio-producto_data:/app/data
+  
+
+
+  servicio-factura:
+    build: 
+    context: ./servicio-factura
+    dockerfile: Dockerfile
+    container_name: servicio-factura
+    environment:
+      DATABASE_URL: mongodb://admin:admin123@mongodb:27017/facturas?authSource=admin
+      PORT: 3003
+      PRODUCTO_URL: http://servicio-producto:3002/api/productos
+      URL_CLIENTES: http://servicio-cliente:3001/api/clientes
+      volumen: 
+      - ./servicio-factura_data:/app/data
+    depends_on:
+
+      - mongodb
+      - servicio-cliente
+      - servicio-producto
+
+  # ---------- API Gateway ----------
+  api-gateway:
+    build: 
+    context: ./api-gateway
+    Dockerfile: dockerfile
+    container_name: api-gateway
+    ports:
+      - "3000:3000"
+    environment:
+      SERVER_PORT: 3000
+      CLIENTE_SERVICE_URL: http://servicio-cliente:3001
+      PRODUCTO_SERVICE_URL: http://servicio-producto:3002
+      FACTURA_SERVICE_URL: http://servicio-factura:3003
+    depends_on:
+      servicio-cliente:
+        condition:service_started 
+      - servicio-producto
+      - servicio-factura
+
+networsk:
+pratoca-network
+driver:bridge
+volumen:
+postgre
+mongo 
+
+
+
