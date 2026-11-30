@@ -1,6 +1,6 @@
 services:
 
-  # ---------- Bases de datos (una por servicio) ---------- 
+  # ---------- Bases de datos (una por servicio) ----------
 
   postgres:
     image: postgres:16-alpine
@@ -12,80 +12,94 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
-      -practica-networks
+      - practica-network
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d cliente"]
       interval: 10s
-      timeout:5s
+      timeout: 5s
       retries: 5
       start_period: 30s
-     restart: unless-stopped
+    restart: unless-stopped
 
-    mongodb:
+  mongodb:
     image: mongo
     container_name: mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin123
     volumes:
-     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d cliente"]
+      - mongo_data:/data/db
+    networks:
+      - practica-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
       interval: 10s
-      timeout:5s
+      timeout: 5s
       retries: 5
       start_period: 30s
-     restart: unless-stopped
+    restart: unless-stopped
 
   # ---------- Microservicios ----------
+
   servicio-cliente:
-    build: 
-      context:./servicio-cliente
+    build:
+      context: ./servicio-cliente
       dockerfile: Dockerfile
     container_name: servicio-cliente
     environment:
-      DB_USERNAME=cliente_user
-      DB_HOST=localhost
-      DB_PASSWORD=cliente_pass
-      PORT=3001
+      DB_NAME: cliente
+      DB_USERNAME: postgres
+      DB_PASSWORD: "123456"
+      DB_HOST: postgres
+      DB_PORT: 5432
+      PORT: 3001
     depends_on:
       postgres:
         condition: service_healthy
-      networks:
-        -practica-network
-      restart: unless-stopped
+    networks:
+      - practica-network
+    restart: unless-stopped
 
   servicio-producto:
-    build: 
-    context: ./servicio-producto
-    dockerfile: Dockerfile
+    build:
+      context: ./servicio-producto
+      dockerfile: Dockerfile
     container_name: servicio-producto
     environment:
       DATABASE_URL: sqlite:///./data/producto.db
     volumes:
       - ./servicio-producto_data:/app/data
-  
-
+    networks:
+      - practica-network
+    restart: unless-stopped
 
   servicio-factura:
-    build: 
-    context: ./servicio-factura
-    dockerfile: Dockerfile
+    build:
+      context: ./servicio-factura
+      dockerfile: Dockerfile
     container_name: servicio-factura
     environment:
       DATABASE_URL: mongodb://admin:admin123@mongodb:27017/facturas?authSource=admin
       PORT: 3003
       PRODUCTO_URL: http://servicio-producto:3002/api/productos
       URL_CLIENTES: http://servicio-cliente:3001/api/clientes
-      volumen: 
-      - ./servicio-factura_data:/app/data
     depends_on:
-
-      - mongodb
-      - servicio-cliente
-      - servicio-producto
+      mongodb:
+        condition: service_healthy
+      servicio-cliente:
+        condition: service_started
+      servicio-producto:
+        condition: service_started
+    networks:
+      - practica-network
+    restart: unless-stopped
 
   # ---------- API Gateway ----------
+
   api-gateway:
-    build: 
-    context: ./api-gateway
-    Dockerfile: dockerfile
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
     container_name: api-gateway
     ports:
       - "3000:3000"
@@ -96,16 +110,19 @@ services:
       FACTURA_SERVICE_URL: http://servicio-factura:3003
     depends_on:
       servicio-cliente:
-        condition:service_started 
-      - servicio-producto
-      - servicio-factura
+        condition: service_started
+      servicio-producto:
+        condition: service_started
+      servicio-factura:
+        condition: service_started
+    networks:
+      - practica-network
+    restart: unless-stopped
 
-networsk:
-pratoca-network
-driver:bridge
-volumen:
-postgre
-mongo 
+networks:
+  practica-network:
+    driver: bridge
 
-
-
+volumes:
+  postgres_data:
+  mongo_data:
