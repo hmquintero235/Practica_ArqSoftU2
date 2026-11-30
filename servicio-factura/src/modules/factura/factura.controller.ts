@@ -1,7 +1,9 @@
 import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { FacturaService } from './factura.service.js';
 import { DetalleFactura } from '../../models/detalles-factura.model';
 
+@ApiTags('Facturas')
 @Controller('facturas')
 export class FacturaController {
     constructor(private readonly facturaService: FacturaService){}
@@ -42,10 +44,10 @@ export class FacturaController {
         @Param('codigo') codigo: string,
         @Param('detalleId', ParseIntPipe) detalleId: number
     ) {
-               return this.facturaService.eliminarDetalle2(codigo, detalleId);
+        return this.facturaService.eliminarDetalle2(codigo, detalleId);
     }
 
-        @Patch(':codigo/detalles/:codigoDetalle')
+    @Patch(':codigo/detalles/:codigoDetalle')
     actualizarDetalle(
         @Param('codigo') codigo: string,
         @Param('codigoDetalle', ParseIntPipe) codigoDetalle: number,
@@ -53,5 +55,4 @@ export class FacturaController {
     ) {
         return this.facturaService.actualizarDetalle(codigo, codigoDetalle, cantidad);
     }
-
 }

@@ -7,7 +7,9 @@ app = FastAPI(
     title="Servicio Producto",
     description="Servicio desarrollado en Clases de Arquitectura de Software",
     version="1.0.0",
-    redirect_slashes=False
+    redirect_slashes=False,
+    docs_url="/api/productos/docs",
+    openapi_url="/api/productos/openapi.json"
 )
 
 Base.metadata.create_all(bind=engine)
