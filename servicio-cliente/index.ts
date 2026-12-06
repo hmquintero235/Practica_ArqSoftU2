@@ -11,12 +11,19 @@ const app = fastify({
 });
 
 // Documentación OpenAPI / Swagger
-await app.register(swagger, {
-    openapi: {
-        info: { title: "Servicio Cliente", description: "API de clientes", version: "1.0.0" }
-    }
-});
-await app.register(swaggerUi, { routePrefix: "/api/clientes/docs" });
+// Solo se publica en desarrollo, para no exponer la estructura de la API en producción
+if (process.env.ENVIRONMENT === "development") {
+    await app.register(swagger, {
+        openapi: {
+            info: { title: "Servicio Cliente", description: "API de clientes", version: "1.0.0" },
+            components: {
+                securitySchemes: { bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" } }
+            },
+            security: [{ bearerAuth: [] }]
+        }
+    });
+    await app.register(swaggerUi, { routePrefix: "/api/clientes/docs" });
+}
 
 app.register(clienteRouter, {prefix:"/api"});
 
@@ -36,7 +43,7 @@ const iniciar = async () =>{
   // 2. Conectar a la base de datos (si falla, el servidor sigue encendido)
   try{
     await sequelize.authenticate();
-    await sequelize.sync();
+    await sequelize.sync({ alter: true });
     console.log("Conectado a la base de datos");
   } catch (error) {
       app.log.error("No se pudo conectar a la base de datos. La documentación sigue disponible.");

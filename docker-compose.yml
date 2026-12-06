@@ -1,3 +1,7 @@
+# Arquitectura de microservicios: frontend + API Gateway + 4 servicios + 2 bases de datos.
+# Las claves y contraseñas se leen del archivo .env de esta carpeta (ver .env.example).
+# Solo se publican el frontend (8080) y el API Gateway (3000); lo demás queda en la red privada.
+
 services:
 
   # ---------- Bases de datos (una por servicio) ----------
@@ -5,18 +9,20 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: postgres-cliente
-    ports:
-      - "5433:5432"
     environment:
+      ENVIRONMENT: ${ENVIRONMENT}
       POSTGRES_DB: cliente
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: "123456"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      CLIENTE_DB_USER: ${CLIENTE_DB_USER}
+      CLIENTE_DB_PASSWORD: ${CLIENTE_DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./db/postgres-init.sh:/docker-entrypoint-initdb.d/01-usuario-cliente.sh:ro
     networks:
-      - practica-network
+      - microservices-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d cliente"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d cliente"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -24,24 +30,49 @@ services:
     restart: unless-stopped
 
   mongodb:
-    image: mongo
+    image: mongo:8
     container_name: mongodb
     environment:
-      MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: admin123
+      ENVIRONMENT: ${ENVIRONMENT}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      FACTURA_DB_USER: ${FACTURA_DB_USER}
+      FACTURA_DB_PASSWORD: ${FACTURA_DB_PASSWORD}
     volumes:
       - mongo_data:/data/db
+      - ./db/mongo-init.js:/docker-entrypoint-initdb.d/01-usuario-factura.js:ro
     networks:
-      - practica-network
+      - microservices-network
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
       interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
+      timeout: 10s
+      retries: 12
+      start_period: 90s
     restart: unless-stopped
 
   # ---------- Microservicios ----------
+
+  servicio-auth:
+    build:
+      context: ./servicio-auth
+      dockerfile: Dockerfile
+    container_name: servicio-auth
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT}
+      PORT: 3004
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRACION: ${JWT_EXPIRACION}
+      ADMIN_USUARIO: ${ADMIN_USUARIO}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      USER_USUARIO: ${USER_USUARIO}
+      USER_PASSWORD: ${USER_PASSWORD}
+      LOGIN_MAX_INTENTOS: ${LOGIN_MAX_INTENTOS}
+    networks:
+      - microservices-network
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
 
   servicio-cliente:
     build:
@@ -49,17 +80,21 @@ services:
       dockerfile: Dockerfile
     container_name: servicio-cliente
     environment:
+      ENVIRONMENT: ${ENVIRONMENT}
+      PORT: 3001
       DB_NAME: cliente
-      DB_USERNAME: postgres
-      DB_PASSWORD: "123456"
+      DB_USERNAME: ${CLIENTE_DB_USER}
+      DB_PASSWORD: ${CLIENTE_DB_PASSWORD}
       DB_HOST: postgres
       DB_PORT: 5432
-      PORT: 3001
+      JWT_SECRET: ${JWT_SECRET}
     depends_on:
       postgres:
         condition: service_healthy
     networks:
-      - practica-network
+      - microservices-network
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   servicio-producto:
@@ -68,11 +103,15 @@ services:
       dockerfile: Dockerfile
     container_name: servicio-producto
     environment:
-      DATABASE_URL: sqlite:///./data/producto.db
+      ENVIRONMENT: ${ENVIRONMENT}
+      DATABASE_URL: sqlite:///./data/db_producto.db
+      JWT_SECRET: ${JWT_SECRET}
     volumes:
-      - ./servicio-producto_data:/app/data
+      - producto_data:/app/data
     networks:
-      - practica-network
+      - microservices-network
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   servicio-factura:
@@ -81,10 +120,13 @@ services:
       dockerfile: Dockerfile
     container_name: servicio-factura
     environment:
-      DATABASE_URL: mongodb://admin:admin123@mongodb:27017/facturas?authSource=admin
+      ENVIRONMENT: ${ENVIRONMENT}
       PORT: 3003
-      PRODUCTO_URL: http://servicio-producto:3002/api/productos
-      URL_CLIENTES: http://servicio-cliente:3001/api/clientes
+      DATABASE_URL: mongodb://${FACTURA_DB_USER}:${FACTURA_DB_PASSWORD}@mongodb:27017/facturas?authSource=facturas
+      CLIENTE_SERVICE_URL: http://servicio-cliente:3001/api/clientes
+      PRODUCTO_SERVICE_URL: http://servicio-producto:3002/api/productos
+      JWT_SECRET: ${JWT_SECRET}
+      IVA_PORCENTAJE: ${IVA_PORCENTAJE}
     depends_on:
       mongodb:
         condition: service_healthy
@@ -93,10 +135,12 @@ services:
       servicio-producto:
         condition: service_started
     networks:
-      - practica-network
+      - microservices-network
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
-  # ---------- API Gateway ----------
+  # ---------- API Gateway (único punto de entrada a los servicios) ----------
 
   api-gateway:
     build:
@@ -106,11 +150,17 @@ services:
     ports:
       - "3000:3000"
     environment:
+      ENVIRONMENT: ${ENVIRONMENT}
       SERVER_PORT: 3000
+      AUTH_SERVICE_URL: http://servicio-auth:3004
       CLIENTE_SERVICE_URL: http://servicio-cliente:3001
       PRODUCTO_SERVICE_URL: http://servicio-producto:3002
       FACTURA_SERVICE_URL: http://servicio-factura:3003
+      JWT_SECRET: ${JWT_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS}
     depends_on:
+      servicio-auth:
+        condition: service_started
       servicio-cliente:
         condition: service_started
       servicio-producto:
@@ -118,13 +168,36 @@ services:
       servicio-factura:
         condition: service_started
     networks:
-      - practica-network
+      - microservices-network
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  # ---------- Frontend ----------
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    ports:
+      - "8080:8080"
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT}
+    depends_on:
+      api-gateway:
+        condition: service_started
+    networks:
+      - microservices-network
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
 networks:
-  practica-network:
+  microservices-network:
     driver: bridge
 
 volumes:
   postgres_data:
   mongo_data:
+  producto_data:

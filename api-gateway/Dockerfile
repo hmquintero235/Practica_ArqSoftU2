@@ -8,5 +8,8 @@ RUN mvn -q -DskipTests package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
+# Usuario sin privilegios de root
+RUN useradd --system --uid 1001 gateway
+USER gateway
 EXPOSE 3000
-CMD ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-jar", "app.jar"]

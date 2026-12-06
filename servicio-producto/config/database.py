@@ -5,9 +5,12 @@ import os
 
 load_dotenv()
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./data/db_producto.db")
 
-engine = create_engine(DATABASE_URL)
+# Crea la carpeta data si no existe (ahí se guarda el archivo de SQLite)
+os.makedirs("data", exist_ok=True)
+
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 SessionLocal = sessionmaker(
     autoflush = False,
     autocommit = False,
@@ -22,4 +25,3 @@ def obtener_db():
         yield db
     finally:
         db.close()
-

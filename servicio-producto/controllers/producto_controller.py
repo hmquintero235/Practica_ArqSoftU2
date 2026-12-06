@@ -1,9 +1,9 @@
 from sqlalchemy.orm import Session
 from models.producto import Producto
-from schemas.producto import ProductoCreate
+from schemas.producto import ProductoCreate, ProductoUpdate
 
 def obtener_productos(db : Session):
-        return db.query(Producto).all()
+    return db.query(Producto).all()
 
 def obtener_productos_id(db : Session, codigo : int):
     return db.query(Producto).filter(Producto.codigo == codigo).first()
@@ -26,6 +26,19 @@ def actualizar_producto(db: Session, codigo: int, datos: ProductoCreate):
     producto.descripcion = datos.descripcion
     producto.precio = datos.precio
     producto.stock = datos.stock
+
+    db.commit()
+    db.refresh(producto)
+    return producto
+
+#Actualizar parcialmente (PATCH: solo los campos que lleguen)
+def actualizar_producto_parcial(db: Session, codigo: int, datos: ProductoUpdate):
+    producto = obtener_productos_id(db, codigo)
+    if producto is None:
+        return None
+
+    for campo, valor in datos.model_dump(exclude_unset=True).items():
+        setattr(producto, campo, valor)
 
     db.commit()
     db.refresh(producto)

@@ -1,6 +1,7 @@
-import type { FastifyInstance } from "fastify";
-import { obtenerClienteId, obtenerClientes, crearCliente, actualizarCliente, eliminarCliente } from "../controllers/cliente.controler";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { obtenerClienteId, obtenerClientes, crearCliente, actualizarCliente, eliminarCliente, buscarCorreo } from "../controllers/cliente.controler";
 import type { DatosCliente } from "../controllers/cliente.controler";
+import { verificarToken, permitirRoles } from "../middlewares/auth.middleware";
 
 type ParamsCliente = { id: string };
 type ValidacionCliente = { datos: Partial<DatosCliente> } | { mensaje: string };
@@ -20,17 +21,17 @@ function validarCliente(body: unknown): ValidacionCliente {
         return { mensaje: "Envía un objeto JSON con los datos del cliente" };
     }
 
-    const campos = ["nombre", "direccion", "telefono"];
+    const campos = ["nombre", "correo", "direccion", "telefono"];
     if (Object.keys(body).some(campo => !campos.includes(campo))) {
-        return { mensaje: "Solo se permiten nombre, direccion y telefono" };
+        return { mensaje: "Solo se permiten nombre, correo, direccion y telefono" };
     }
 
-    const { nombre, direccion, telefono } = body as Record<string, unknown>;
+    const { nombre, correo, direccion, telefono } = body as Record<string, unknown>;
     const datos: Partial<DatosCliente> = {};
 
     if (nombre !== undefined) {
         const texto = typeof nombre === "string" ? nombre.trim() : "";
-        const patronNombre = /^\p{L}[\p{L}\p{M}]*(?:[ '\u2019-]\p{L}[\p{L}\p{M}]*)*$/u;
+        const patronNombre = /^\p{L}[\p{L}\p{M}]*(?:[ '’-]\p{L}[\p{L}\p{M}]*)*$/u;
 
         if (texto.length < 2 || texto.length > 80 || !patronNombre.test(texto)) {
             return { mensaje: "El nombre debe tener de 2 a 80 caracteres y usar letras, espacios, guiones o apóstrofos" };
@@ -39,11 +40,21 @@ function validarCliente(body: unknown): ValidacionCliente {
         datos.nombre = texto;
     }
 
+    if (correo !== undefined) {
+        const texto = typeof correo === "string" ? correo.trim().toLowerCase() : "";
+
+        if (texto.length > 120 || !/^[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}$/.test(texto)) {
+            return { mensaje: "El correo no tiene un formato válido" };
+        }
+
+        datos.correo = texto;
+    }
+
     if (direccion !== undefined) {
         const texto = typeof direccion === "string" ? direccion.trim() : "";
 
-        if (texto.length < 3 || texto.length > 150) {
-            return { mensaje: "La dirección debe tener de 3 a 150 caracteres" };
+        if (texto.length < 3 || texto.length > 150 || /[<>]/.test(texto)) {
+            return { mensaje: "La dirección debe tener de 3 a 150 caracteres y no puede contener < o >" };
         }
 
         datos.direccion = texto;
@@ -61,6 +72,11 @@ function validarCliente(body: unknown): ValidacionCliente {
 }
 
 export const clienteRouter = async (app: FastifyInstance) => {
+    // Todas las rutas de clientes necesitan un token válido
+    app.addHook("preHandler", verificarToken);
+
+    const soloAdmin = { preHandler: permitirRoles("ADMINISTRADOR") };
+
     app.get("/clientes", obtenerClientes);
 
     app.get<{ Params: ParamsCliente }>("/clientes/:id", async (req, res) => {
@@ -77,22 +93,27 @@ export const clienteRouter = async (app: FastifyInstance) => {
         return cliente;
     });
 
-    app.post("/clientes", async (req, res) => {
+    app.post("/clientes", soloAdmin, async (req, res) => {
         const resultado = validarCliente(req.body);
         if ("mensaje" in resultado) {
             return res.code(400).send(resultado);
         }
 
-        const { nombre, ...otrosDatos } = resultado.datos;
-        if (nombre === undefined) {
-            return res.code(400).send({ mensaje: "El nombre es obligatorio" });
+        const { nombre, correo, ...otrosDatos } = resultado.datos;
+        if (nombre === undefined || correo === undefined) {
+            return res.code(400).send({ mensaje: "El nombre y el correo son obligatorios" });
         }
 
-        const cliente = await crearCliente({ nombre, ...otrosDatos });
+        if (await buscarCorreo(correo)) {
+            return res.code(409).send({ mensaje: "Ya existe un cliente con ese correo" });
+        }
+
+        const cliente = await crearCliente({ nombre, correo, ...otrosDatos });
         return res.code(201).send(cliente);
     });
 
-    app.put<{ Params: ParamsCliente }>("/clientes/:id", async (req, res) => {
+    // Actualizar (PATCH: solo los campos que lleguen). Se mantiene PUT por compatibilidad.
+    const actualizar = async (req: FastifyRequest<{ Params: ParamsCliente }>, res: FastifyReply) => {
         const id = leerId(req.params.id);
         if (id === null) {
             return res.code(400).send({ mensaje: "El ID debe ser un entero positivo válido" });
@@ -106,15 +127,22 @@ export const clienteRouter = async (app: FastifyInstance) => {
             return res.code(400).send({ mensaje: "Envía un campo para actualizar" });
         }
 
+        if (resultado.datos.correo && await buscarCorreo(resultado.datos.correo, id)) {
+            return res.code(409).send({ mensaje: "Ya existe un cliente con ese correo" });
+        }
+
         const cliente = await actualizarCliente(id, resultado.datos);
         if (!cliente) {
             return res.code(404).send({ mensaje: "Cliente no encontrado" });
         }
 
         return cliente;
-    });
+    };
 
-    app.delete<{ Params: ParamsCliente }>("/clientes/:id", async (req, res) => {
+    app.patch<{ Params: ParamsCliente }>("/clientes/:id", soloAdmin, actualizar);
+    app.put<{ Params: ParamsCliente }>("/clientes/:id", soloAdmin, actualizar);
+
+    app.delete<{ Params: ParamsCliente }>("/clientes/:id", soloAdmin, async (req, res) => {
         const id = leerId(req.params.id);
         if (id === null) {
             return res.code(400).send({ mensaje: "El ID debe ser un entero positivo válido" });

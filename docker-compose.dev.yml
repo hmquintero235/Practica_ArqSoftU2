@@ -1,0 +1,10 @@
+# Solo para desarrollo local (Fase 4): publica los puertos de las bases de datos
+# para ejecutar los microservicios desde tu PC.
+# Uso: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres mongodb
+services:
+  postgres:
+    ports:
+      - "5433:5432"
+  mongodb:
+    ports:
+      - "27017:27017"

@@ -1,0 +1,40 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f4f6f9; color: #1f2937; }
+h2 { margin-top: 0; }
+.barra { display: flex; align-items: center; gap: 24px; padding: 12px 24px; background: #1e3a5f; color: #fff; flex-wrap: wrap; }
+.barra nav { display: flex; gap: 8px; flex: 1; }
+.barra nav a { color: #cbd5e1; text-decoration: none; padding: 6px 12px; border-radius: 6px; }
+.barra nav a.active { background: #2f5d8f; color: #fff; }
+.usuario { display: flex; align-items: center; gap: 8px; }
+.rol { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #64748b; }
+.rol.admin { background: #b45309; }
+.contenido { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+.tarjeta { background: #fff; border-radius: 10px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 20px; }
+.formulario h3 { margin-top: 0; }
+.fila { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.fila label { flex: 1; min-width: 180px; }
+.fila.agregar { align-items: flex-end; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 500; }
+input, select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 14px; font-size: 14px; }
+button:disabled { opacity: .6; cursor: default; }
+.btn-primario { background: #2563eb; color: #fff; }
+.btn-secundario { background: #e2e8f0; color: #1f2937; }
+.btn-peligro { background: #dc2626; color: #fff; }
+.btn-link { background: none; font-size: 18px; padding: 0 4px; }
+.acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; margin-bottom: 16px; }
+th, td { padding: 10px; text-align: left; border-bottom: 1px solid #e5e7eb; font-size: 14px; }
+th { background: #f1f5f9; }
+.vacio { text-align: center; color: #64748b; }
+.mensaje { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; }
+.mensaje.exito { background: #dcfce7; color: #166534; }
+.mensaje.error { background: #fee2e2; color: #991b1b; }
+.ayuda { color: #64748b; font-size: 14px; }
+.totales { display: flex; gap: 20px; align-items: flex-end; flex-wrap: wrap; margin: 12px 0; }
+.totales label { width: 140px; }
+.pagar { font-size: 18px; }
+.cabecera-detalle { display: flex; justify-content: space-between; align-items: center; }
+.login { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+.login .tarjeta { width: 360px; display: flex; flex-direction: column; gap: 12px; }
+.login h1 { margin: 0; font-size: 24px; }

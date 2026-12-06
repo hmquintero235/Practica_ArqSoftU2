@@ -1,9 +1,15 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Headers, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { FacturaService } from './factura.service.js';
-import { DetalleFactura } from '../../models/detalles-factura.model';
+import { ActualizarDetalleDto, ActualizarFacturaDto, CrearFacturaDto, DetalleDto } from '../../dto/factura.dto.js';
+import { AuthGuard } from '../../guards/auth.guard.js';
+import { Roles } from '../../guards/roles.decorator.js';
 
+// Todas las rutas necesitan token. ADMINISTRADOR y USUARIO pueden facturar;
+// solo ADMINISTRADOR puede modificar o eliminar una factura completa.
 @ApiTags('Facturas')
+@ApiBearerAuth()
+@UseGuards(AuthGuard)
 @Controller('facturas')
 export class FacturaController {
     constructor(private readonly facturaService: FacturaService){}
@@ -19,24 +25,26 @@ export class FacturaController {
     }
 
     @Post()
-    crear(@Body() data: any) {
-        return this.facturaService.crear(data);
+    crear(@Body() data: CrearFacturaDto, @Headers('authorization') token: string) {
+        return this.facturaService.crear(data, token);
     }
 
     @Patch(':codigo')
-    actualizar(@Param('codigo') codigo: string, @Body() data: Partial<any>) {
-        return this.facturaService.actualizar2(codigo, data);
+    @Roles('ADMINISTRADOR')
+    actualizar(@Param('codigo') codigo: string, @Body() data: ActualizarFacturaDto, @Headers('authorization') token: string) {
+        return this.facturaService.actualizar2(codigo, data, token);
     }
 
     @Delete(':codigo')
+    @Roles('ADMINISTRADOR')
     eliminar(@Param('codigo') codigo: string) {
         return this.facturaService.eliminar(codigo);
     }
 
     @Post(':codigo/detalles')
     agregarDetalle(
-        @Param('codigo') codigo: string, @Body() data: any) {
-        return this.facturaService.agregarDetalle(codigo, data);
+        @Param('codigo') codigo: string, @Body() data: DetalleDto, @Headers('authorization') token: string) {
+        return this.facturaService.agregarDetalle(codigo, data, token);
     }
 
     @Delete(':codigo/detalles/:detalleId')
@@ -44,15 +52,16 @@ export class FacturaController {
         @Param('codigo') codigo: string,
         @Param('detalleId', ParseIntPipe) detalleId: number
     ) {
-        return this.facturaService.eliminarDetalle2(codigo, detalleId);
+        return this.facturaService.eliminarDetalle(codigo, detalleId);
     }
 
     @Patch(':codigo/detalles/:codigoDetalle')
     actualizarDetalle(
         @Param('codigo') codigo: string,
         @Param('codigoDetalle', ParseIntPipe) codigoDetalle: number,
-        @Body('cantidad', ParseIntPipe) cantidad: number
+        @Body() data: ActualizarDetalleDto,
+        @Headers('authorization') token: string
     ) {
-        return this.facturaService.actualizarDetalle(codigo, codigoDetalle, cantidad);
+        return this.facturaService.actualizarDetalle(codigo, codigoDetalle, data.cantidad, token);
     }
 }

@@ -11,6 +11,10 @@ export const Cliente = sequelize.define("Cliente", {
         type: DataTypes.STRING,
         allowNull: false
     },
+    correo: {
+        type: DataTypes.STRING(120),
+        unique: true
+    },
     direccion: DataTypes.STRING,
     telefono: DataTypes.STRING
 }, {

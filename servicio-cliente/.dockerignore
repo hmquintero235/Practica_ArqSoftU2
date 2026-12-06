@@ -1,6 +1,6 @@
 node_modules
-dist
-target
-__pycache__
-*.db
 .env
+.env.example
+.git
+*.log
+README.md

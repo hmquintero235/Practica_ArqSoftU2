@@ -12,6 +12,7 @@ public class HomeController {
                 "mensaje", "Funcionando correctamente",
                 "version", "1.0.0",
                 "servicios", Map.of(
+                        "auth", "/api/auth/login",
                         "clientes", "/api/clientes",
                         "productos", "/api/productos",
                         "facturas", "/api/facturas"

@@ -1,17 +1,28 @@
+import { Op } from "sequelize";
 import { Cliente } from "../models/cliente.model";
 
 export type DatosCliente = {
     nombre: string;
+    correo: string;
     direccion?: string;
     telefono?: string;
 };
 
 export function obtenerClientes() {
-    return Cliente.findAll();
+    return Cliente.findAll({ order: [["codigo", "ASC"]] });
 }
 
 export function obtenerClienteId(id: number) {
     return Cliente.findByPk(id);
+}
+
+// Busca si el correo ya está registrado (sin contar al cliente que se está editando)
+export function buscarCorreo(correo: string, excluirId?: number) {
+    return Cliente.findOne({
+        where: excluirId
+            ? { correo, codigo: { [Op.ne]: excluirId } }
+            : { correo }
+    });
 }
 
 export function crearCliente(data: DatosCliente) {

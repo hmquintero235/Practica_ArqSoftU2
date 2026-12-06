@@ -1,9 +1,13 @@
 import { Injectable, NotFoundException, ConflictException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { db } from '../../prisma/db.js';
-import {Factura} from '../../models/factura.model';
 import { DetalleFactura } from '../../models/detalles-factura.model';
 import { ProductoClienteService } from '../../services/producto-cliente.service.js';
 import { ClienteService } from '../../services/cliente.service.js';
+import { ActualizarFacturaDto, CrearFacturaDto, DetalleDto } from '../../dto/factura.dto.js';
+
+// Porcentaje de IVA (por defecto 15 %)
+const IVA = Number(process.env.IVA_PORCENTAJE ?? 0.15);
+const redondear = (valor: number) => Math.round(valor * 100) / 100;
 
 @Injectable()
 export class FacturaService {
@@ -11,196 +15,168 @@ export class FacturaService {
         private readonly productoCliente: ProductoClienteService,
         private readonly clienteService: ClienteService
     ) {}
-    async crear (data : Factura) {
+
+    // esto es solo de factura
+
+    //Crear
+    async crear (data: CrearFacturaDto, token?: string) {
         const factura = await db.orm.Factura.where({codigo: data.codigo}).first();
         if(factura){
-            throw new   ConflictException("Código ya existente")
+            throw new ConflictException("Código ya existente")
         }
 
-        await this.clienteService.verificarCliente(data.cod_cliente);
+        // El cliente debe existir en servicio-cliente
+        await this.clienteService.verificarCliente(data.cod_cliente, token);
 
-        return db.orm.Factura.create({...data, fecha: new Date(data.fecha)});
+        // Cada producto debe existir en servicio-producto; el subtotal se calcula con su precio
+        const detalles = await this.armarDetalles(data.detalles_factura ?? [], token);
+        const descuento = redondear(data.descuento ?? 0);
+
+        return db.orm.Factura.create({
+            codigo: data.codigo,
+            fecha: new Date(data.fecha),
+            cod_cliente: data.cod_cliente,
+            descuento,
+            detalles_factura: detalles,
+            ...this.calcularTotales(detalles, descuento)
+        });
     }
 
+    //listar
     async listar () {
         return db.orm.Factura.all();
     }
 
+    //CONSULTAR
     async consultar (codigo: string){
         const factura = await db.orm.Factura.where({codigo: codigo}).first();
-
         if (!factura){
             throw new NotFoundException("Factura no encontrada")
         }
-
         return factura;
     }
 
-    async actualizarDetalleFactura(codigo: string, codigoDetalle: number, data: Partial<DetalleFactura>) {
-    const factura = await this.consultar(codigo);
-    const detalle = factura.detalles_factura.find((d) => d.codigo === codigoDetalle);
-    if (!detalle) {
-      throw new NotFoundException('Detalle no encontrado');
-    }
+    //actualizar (PATCH: solo fecha, cliente y descuento; los totales se recalculan)
+    async actualizar2(codigo: string, data: ActualizarFacturaDto, token?: string) {
+        const factura = await this.consultar(codigo);
 
-    const cambios = {...detalle, ...data, codigo: codigoDetalle};
-    cambios.subtotal = await this.calcularSubtotal(cambios.cod_producto, cambios.cantidad);
-
-    return db.orm.Factura.where({ codigo }).update({
-      detalles_factura: factura.detalles_factura.map((d) =>
-        d.codigo === codigoDetalle ? cambios : d
-      )
-    });
-  }
-
-
-    async actualizar2(codigo: string, data: Partial<Factura>) {
-        const cambios:Record<string, unknown> = {...data}
-        if(data.fecha){
+        const cambios: Record<string, unknown> = {};
+        if (data.fecha) {
             cambios.fecha = new Date(data.fecha);
         }
-        const factura = await db.orm.Factura.where({codigo:codigo}).update(cambios)
-
-        if (!factura) {
-            throw new NotFoundException("Factura no encontrada");
+        if (data.cod_cliente !== undefined) {
+            await this.clienteService.verificarCliente(data.cod_cliente, token);
+            cambios.cod_cliente = data.cod_cliente;
         }
-        return factura;
+        if (data.descuento !== undefined) {
+            cambios.descuento = redondear(data.descuento);
+            Object.assign(cambios, this.calcularTotales(factura.detalles_factura, cambios.descuento as number));
+        }
+        if (Object.keys(cambios).length === 0) {
+            throw new BadRequestException("Envía un campo para actualizar");
+        }
+
+        return db.orm.Factura.where({codigo: codigo}).update(cambios);
     }
 
+    //eliminar
     async eliminar(codigo: string) {
         await this.consultar(codigo);
         await db.orm.Factura.where({ codigo }).delete();
         return { mensaje: `Factura eliminada correctamente` };
     }
 
-    //Detale de factura
-    /*async agregarDetalle(codigo: string, data: DetalleFactura){
+    //Detalle de factura
 
-    }
-
-    //path
-    async actualizarDetalle(){
-
-    }
-
-    async eliminarDetalle(){
-
-    }
-
-    public calcularsubtotal(){
-        
-    }*/
-    async agregarDetalle(codigo: string, data: Omit<DetalleFactura, 'subtotal'>) {
+    //agregar detalle
+    async agregarDetalle(codigo: string, data: DetalleDto, token?: string) {
         const factura = await this.consultar(codigo);
-
-        if (!Number.isInteger(data.codigo) || data.codigo <= 0) {
-            throw new BadRequestException('Código de detalle inválido');
-        }
-
         if (factura.detalles_factura.some(d => d.codigo === data.codigo)) {
             throw new ConflictException('El código de detalle ya existe en esta factura');
         }
 
-        const subtotal = await this.calcularsubtotal(data.cod_producto, data.cantidad);
+        const subtotal = await this.calcularsubtotal(data.cod_producto, data.cantidad, token);
         const detalle = {
             codigo: data.codigo,
             cod_producto: data.cod_producto,
             cantidad: data.cantidad,
             subtotal
         };
-
         return this.guardarDetalles(factura, [...factura.detalles_factura, detalle]);
     }
 
-    async actualizarDetalle(codigo: string, codigoDetalle: number, cantidad: number) {
+    //Patch actualizar detalle (solo la cantidad)
+    async actualizarDetalle(codigo: string, codigoDetalle: number, cantidad: number, token?: string) {
         const factura = await this.consultar(codigo);
         const detalle = factura.detalles_factura.find(d => d.codigo === codigoDetalle);
-
         if (!detalle) {
             throw new NotFoundException('Detalle no encontrado');
         }
 
-        const subtotal = await this.calcularsubtotal(detalle.cod_producto, cantidad);
+        const subtotal = await this.calcularsubtotal(detalle.cod_producto, cantidad, token);
         const detalles = factura.detalles_factura.map(d =>
             d.codigo === codigoDetalle ? { ...d, cantidad, subtotal } : d
         );
-
         return this.guardarDetalles(factura, detalles);
     }
 
-    async eliminarDetalle2(codigo: string, codigoDetalle: number) {
+    //eliminar detalle
+    async eliminarDetalle(codigo: string, codigoDetalle: number) {
         const factura = await this.consultar(codigo);
         const detalles = factura.detalles_factura.filter(d => d.codigo !== codigoDetalle);
-
         if (detalles.length === factura.detalles_factura.length) {
             throw new NotFoundException('Detalle no encontrado');
         }
-
         return this.guardarDetalles(factura, detalles);
     }
 
-    async eliminarDetalle(codigo: string, detalleId: number) {
-        const factura = await db.orm.Factura.where({ codigo }).first();
-        if (!factura) {
-            throw new NotFoundException("Factura no encontrada");
-        }
-        const detalles = factura.detalles_factura.filter((d) => 
-            d.codigo !== detalleId);
-        if (detalles.length === factura.detalles_factura.length) {
-            throw new NotFoundException("Detalle no encontrado");
-        }
-        return db.orm.Factura.where({ codigo })
-            .update({ detalles_factura: detalles });
-    }
-
-    public async calcularsubtotal(codProducto: number, cantidad: number): Promise<number> {
-        if (!Number.isInteger(codProducto) || codProducto <= 0 ||
-            !Number.isInteger(cantidad) || cantidad <= 0 || cantidad > 2147483647) {
-            throw new BadRequestException('Producto y cantidad deben ser enteros positivos válidos');
-        }
-
-        const producto = await this.productoCliente.consultar(codProducto);
-
+    // calcular subtotal automaticamente (precio x cantidad)
+    public async calcularsubtotal(codProducto: number, cantidad: number, token?: string): Promise<number> {
+        const producto = await this.productoCliente.consultar(codProducto, token);
         if (!Number.isFinite(producto?.precio) || producto.precio < 0) {
             throw new ServiceUnavailableException('El producto tiene un precio inválido');
         }
-
-        return Math.round(producto.precio * cantidad * 100) / 100;
+        return redondear(producto.precio * cantidad);
     }
 
+    // arma los detalles de una factura nueva calculando el subtotal de cada uno
+    private async armarDetalles(datos: DetalleDto[], token?: string): Promise<DetalleFactura[]> {
+        const codigos = datos.map(d => d.codigo);
+        if (new Set(codigos).size !== codigos.length) {
+            throw new BadRequestException('Hay códigos de detalle repetidos');
+        }
+
+        const detalles: DetalleFactura[] = [];
+        for (const d of datos) {
+            detalles.push({
+                codigo: d.codigo,
+                cod_producto: d.cod_producto,
+                cantidad: d.cantidad,
+                subtotal: await this.calcularsubtotal(d.cod_producto, d.cantidad, token)
+            });
+        }
+        return detalles;
+    }
+
+    // total = suma de subtotales, iva = total x IVA, total a pagar = total + iva - descuento
+    private calcularTotales(detalles: readonly DetalleFactura[], descuento: number) {
+        const total = redondear(detalles.reduce((suma, d) => suma + d.subtotal, 0));
+        const iva = redondear(total * IVA);
+        const total_a_pagar = redondear(total + iva - descuento);
+        if (total_a_pagar < 0) {
+            throw new BadRequestException('El descuento no puede ser mayor al total de la factura');
+        }
+        return { total, iva, total_a_pagar };
+    }
+
+    // guarda los detalles y recalcula los valores de la factura
     private async guardarDetalles(
         factura: Awaited<ReturnType<FacturaService['consultar']>>,
         detalles: DetalleFactura[]
     ) {
-        const total = detalles.reduce(
-            (suma, d) => suma + Math.round(d.subtotal * 100), 0
-        ) / 100;
-
-        const total_a_pagar = Math.round((total + factura.iva - factura.descuento) * 100) / 100;
-
-        if (total_a_pagar < 0) {
-            throw new BadRequestException('Revisa el descuento de la factura');
-        }
-
-        const actualizada = await db.orm.Factura.where({
-            codigo: factura.codigo,
-            detalles_factura: factura.detalles_factura,
-            iva: factura.iva,
-            descuento: factura.descuento
-        }).update({ detalles_factura: detalles, total, total_a_pagar });
-
-        if (!actualizada) {
-            throw new ConflictException('La factura cambió. Vuelve a consultarla');
-        }
-
-        return actualizada;
-    }
-
-    public async calcularSubtotal(cod_producto: number, cantidad: number) {
-        const producto = await this.productoCliente.consultar(cod_producto);
-        return producto.precio * cantidad;
+        return db.orm.Factura.where({ codigo: factura.codigo }).update({
+            detalles_factura: detalles,
+            ...this.calcularTotales(detalles, factura.descuento)
+        });
     }
 }
-
-
-

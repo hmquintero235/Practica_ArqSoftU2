@@ -1,6 +1,8 @@
 node_modules
 dist
-*.db
 .env
-.gitignore
+.env.example
+.git
 *.log
+*.tsbuildinfo
+coverage

@@ -10,3 +10,8 @@ export const databaseConfig = {
     host: process.env.DB_HOST || "127.0.0.1",
     port: Number(process.env.DB_PORT || 5433)
 };
+
+// Clave compartida para verificar los tokens JWT (la misma del servicio-auth y del gateway)
+export const jwtConfig = {
+    secret: process.env.JWT_SECRET
+};
