@@ -77,6 +77,22 @@ export const clienteRouter = async (app: FastifyInstance) => {
 
     const soloAdmin = { preHandler: permitirRoles("ADMINISTRADOR") };
 
+    // Esquema del body para que Swagger muestre el cuadro "Request body" (la validación real está en validarCliente)
+    const conBody = {
+        ...soloAdmin,
+        schema: {
+            body: {
+                type: "object",
+                properties: {
+                    nombre: { type: "string", examples: ["Helem Quintero"] },
+                    correo: { type: "string", examples: ["hmquintero@espe.edu.ec"] },
+                    direccion: { type: "string", examples: ["Km 23"] },
+                    telefono: { type: "string", examples: ["0961802045"] }
+                }
+            }
+        }
+    };
+
     app.get("/clientes", obtenerClientes);
 
     app.get<{ Params: ParamsCliente }>("/clientes/:id", async (req, res) => {
@@ -93,7 +109,7 @@ export const clienteRouter = async (app: FastifyInstance) => {
         return cliente;
     });
 
-    app.post("/clientes", soloAdmin, async (req, res) => {
+    app.post("/clientes", conBody, async (req, res) => {
         const resultado = validarCliente(req.body);
         if ("mensaje" in resultado) {
             return res.code(400).send(resultado);
@@ -139,8 +155,8 @@ export const clienteRouter = async (app: FastifyInstance) => {
         return cliente;
     };
 
-    app.patch<{ Params: ParamsCliente }>("/clientes/:id", soloAdmin, actualizar);
-    app.put<{ Params: ParamsCliente }>("/clientes/:id", soloAdmin, actualizar);
+    app.patch<{ Params: ParamsCliente }>("/clientes/:id", conBody, actualizar);
+    app.put<{ Params: ParamsCliente }>("/clientes/:id", conBody, actualizar);
 
     app.delete<{ Params: ParamsCliente }>("/clientes/:id", soloAdmin, async (req, res) => {
         const id = leerId(req.params.id);

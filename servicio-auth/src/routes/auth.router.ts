@@ -23,6 +23,17 @@ function validarLogin(body: unknown): { datos: DatosLogin } | { mensaje: string 
 export const authRouter = async (app: FastifyInstance) => {
     // Limitación de solicitudes: máximo 5 intentos de login por minuto por IP (evita fuerza bruta)
     app.post("/auth/login", {
+            
+        schema: {
+            body: {
+                type: "object",
+                properties: {
+                    usuario: { type: "string", examples: ["admin"] },
+                    password: { type: "string", examples: ["Admin123*"] }
+                }
+            }
+        },
+      
         config: {
             rateLimit: { max: Number(process.env.LOGIN_MAX_INTENTOS || 5), timeWindow: "1 minute" }
         }

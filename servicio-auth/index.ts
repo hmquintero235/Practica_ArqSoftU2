@@ -1,5 +1,7 @@
 import fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
+import swagger from "@fastify/swagger";
+import swaggerUi from "@fastify/swagger-ui";
 
 import { authRouter } from "./src/routes/auth.router";
 
@@ -18,6 +20,16 @@ await app.register(rateLimit, {
         mensaje: `Demasiados intentos. Intenta de nuevo en ${contexto.after}`
     })
 });
+
+// Documentación OpenAPI / Swagger (solo en desarrollo)
+if (process.env.ENVIRONMENT === "development") {
+    await app.register(swagger, {
+        openapi: {
+            info: { title: "Servicio Auth", description: "Inicio de sesión y emisión de JWT", version: "1.0.0" }
+        }
+    });
+    await app.register(swaggerUi, { routePrefix: "/api/auth/docs" });
+}
 
 app.register(authRouter, { prefix: "/api" });
 
