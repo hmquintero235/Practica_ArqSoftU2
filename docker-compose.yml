@@ -1,55 +1,10 @@
-# Arquitectura de microservicios: frontend + API Gateway + 4 servicios + 2 bases de datos.
-# Las claves y contraseñas se leen del archivo .env de esta carpeta (ver .env.example).
+# Arquitectura de microservicios: frontend + API Gateway + 4 servicios.
+# Bases de datos en la nube: Neon (PostgreSQL) para clientes y MongoDB Atlas para facturas;
+# productos usa SQLite dentro de su propio contenedor.
+# Las claves y cadenas de conexión se leen del archivo .env de esta carpeta (ver .env.example).
 # Solo se publican el frontend (8080) y el API Gateway (3000); lo demás queda en la red privada.
 
 services:
-
-  # ---------- Bases de datos (una por servicio) ----------
-
-  postgres:
-    image: postgres:16-alpine
-    container_name: postgres-cliente
-    environment:
-      ENVIRONMENT: ${ENVIRONMENT}
-      POSTGRES_DB: cliente
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      CLIENTE_DB_USER: ${CLIENTE_DB_USER}
-      CLIENTE_DB_PASSWORD: ${CLIENTE_DB_PASSWORD}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./db/postgres-init.sh:/docker-entrypoint-initdb.d/01-usuario-cliente.sh:ro
-    networks:
-      - microservices-network
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d cliente"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    restart: unless-stopped
-
-  mongodb:
-    image: mongo:8
-    container_name: mongodb
-    environment:
-      ENVIRONMENT: ${ENVIRONMENT}
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
-      FACTURA_DB_USER: ${FACTURA_DB_USER}
-      FACTURA_DB_PASSWORD: ${FACTURA_DB_PASSWORD}
-    volumes:
-      - mongo_data:/data/db
-      - ./db/mongo-init.js:/docker-entrypoint-initdb.d/01-usuario-factura.js:ro
-    networks:
-      - microservices-network
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
-      interval: 10s
-      timeout: 10s
-      retries: 12
-      start_period: 90s
-    restart: unless-stopped
 
   # ---------- Microservicios ----------
 
@@ -82,15 +37,8 @@ services:
     environment:
       ENVIRONMENT: ${ENVIRONMENT}
       PORT: 3001
-      DB_NAME: cliente
-      DB_USERNAME: ${CLIENTE_DB_USER}
-      DB_PASSWORD: ${CLIENTE_DB_PASSWORD}
-      DB_HOST: postgres
-      DB_PORT: 5432
+      DATABASE_URL: ${NEON_DATABASE_URL}
       JWT_SECRET: ${JWT_SECRET}
-    depends_on:
-      postgres:
-        condition: service_healthy
     networks:
       - microservices-network
     security_opt:
@@ -106,8 +54,6 @@ services:
       ENVIRONMENT: ${ENVIRONMENT}
       DATABASE_URL: sqlite:///./data/db_producto.db
       JWT_SECRET: ${JWT_SECRET}
-    volumes:
-      - producto_data:/app/data
     networks:
       - microservices-network
     security_opt:
@@ -122,14 +68,12 @@ services:
     environment:
       ENVIRONMENT: ${ENVIRONMENT}
       PORT: 3003
-      DATABASE_URL: mongodb://${FACTURA_DB_USER}:${FACTURA_DB_PASSWORD}@mongodb:27017/facturas?authSource=facturas
+      DATABASE_URL: ${MONGO_DATABASE_URL}
       CLIENTE_SERVICE_URL: http://servicio-cliente:3001/api/clientes
       PRODUCTO_SERVICE_URL: http://servicio-producto:3002/api/productos
       JWT_SECRET: ${JWT_SECRET}
       IVA_PORCENTAJE: ${IVA_PORCENTAJE}
     depends_on:
-      mongodb:
-        condition: service_healthy
       servicio-cliente:
         condition: service_started
       servicio-producto:
@@ -197,7 +141,3 @@ networks:
   microservices-network:
     driver: bridge
 
-volumes:
-  postgres_data:
-  mongo_data:
-  producto_data:

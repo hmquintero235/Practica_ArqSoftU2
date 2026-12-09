@@ -1,9 +1,10 @@
-import { Sequelize } from "sequelize";
 import dotenv from "dotenv";
 
 dotenv.config();
 
 export const databaseConfig = {
+    // Cadena de conexión de Neon (postgresql://usuario:clave@host/neondb?sslmode=require)
+    url: process.env.DATABASE_URL,
     name: process.env.DB_NAME,
     username: process.env.DB_USERNAME,
     password: process.env.DB_PASSWORD,

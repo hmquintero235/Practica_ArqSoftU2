@@ -26,7 +26,8 @@ export async function api(ruta, { method = 'GET', body } = {}) {
 
   const datos = await respuesta.json().catch(() => null)
 
-  if (respuesta.status === 401 && sesion) {
+  // Token vencido o no enviado: se vuelve al login (excepto en el propio login)
+  if (respuesta.status === 401 && ruta !== '/api/auth/login') {
     cerrarSesion()
     window.location.href = '/login'
   }
